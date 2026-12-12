@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Budżet</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f6f4a">
+<link rel="icon" href="ikona-192.png">
+<link rel="apple-touch-icon" href="ikona-192.png">
+<style>
+  :root { color-scheme: light dark; --tlo: #f4f1ec; --karta: #fff; --tekst: #1d2329; --szary: #5d6670; --akcent: #1f6f4a; --linia: #e3ded5; }
+  @media (prefers-color-scheme: dark) { :root { --tlo: #15191d; --karta: #1f2429; --tekst: #e9ecef; --szary: #9aa4ad; --akcent: #5cc48d; --linia: #2d343a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--tlo); color: var(--tekst);
+    font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; }
+  main { width: min(30rem, 100%); background: var(--karta); border: 1px solid var(--linia); border-radius: 16px; padding: 24px; }
+  h1 { margin: 0 0 4px; font-size: 1.5rem; display: flex; align-items: center; gap: 10px; }
+  h1 img { width: 36px; height: 36px; border-radius: 9px; }
+  p { margin: 10px 0; }
+  .szary { color: var(--szary); font-size: .9rem; }
+  label { display: block; font-weight: 600; margin-top: 14px; }
+  input { width: 100%; font: inherit; padding: 11px 12px; margin-top: 6px; border-radius: 10px; border: 1px solid var(--linia);
+    background: var(--tlo); color: var(--tekst); }
+  button { display: block; width: 100%; font: inherit; font-weight: 600; padding: 12px; margin-top: 10px; border-radius: 10px;
+    border: 1px solid var(--linia); background: var(--karta); color: var(--tekst); cursor: pointer; }
+  button.glowny { background: var(--akcent); border-color: var(--akcent); color: #fff; }
+  [hidden] { display: none !important; }
+  .blad { color: #c0392b; }
+</style>
+</head>
+<body>
+<main>
+  <h1><img src="ikona-192.png" alt="">Budżet</h1>
+  <p id="info" aria-live="polite">Uruchamianie…</p>
+  <form id="formularz" hidden>
+    <label for="adres">Adres aplikacji (z arkusza)</label>
+    <input id="adres" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" required>
+    <p class="szary">Adres wdrożenia Apps Script kończy się na <b>/exec</b>. Wklejasz go raz – zostaje tylko na tym urządzeniu.</p>
+    <button class="glowny" type="submit">Zapisz i uruchom</button>
+  </form>
+  <div id="akcje" hidden>
+    <button class="glowny" id="zaloguj" type="button">Zaloguj się do Google</button>
+    <button id="ponow" type="button">Spróbuj ponownie</button>
+    <button id="zmien" type="button">Zmień adres aplikacji</button>
+    <p class="szary">Logowanie otworzy się w nowej karcie. Zaloguj się kontem, któremu udostępniono arkusz, zatwierdź uprawnienia, wróć tutaj i dotknij „Spróbuj ponownie”. Jeśli w przeglądarce jest zalogowanych kilka kont Google, Google może odmówić – zostaw jedno.</p>
+  </div>
+</main>
+<script>
+/*
+  Ładowacz aplikacji „Budżet” (publiczny). Nie ma w nim kodu aplikacji ani danych.
+  1. Adres wdrożenia Apps Script wkleja się raz (localStorage tego urządzenia).
+  2. Kod aplikacji pobiera się przez „most” – ukrytą ramkę z Apps Script (?tryb=most), z logowaniem Google –
+     i zostaje na urządzeniu (IndexedDB), więc kolejne uruchomienia działają też offline.
+  3. Aplikacja sama sprawdza nowe wersje i synchronizuje zmiany przez ten sam most.
+*/
+(function () {
+  'use strict';
+  var KLUCZ = 'budzet.adres';
+  var $ = function (id) { return document.getElementById(id); };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+
+  function kv(klucz, wartosc) {
+    return new Promise(function (ok) {
+      var r = indexedDB.open('budzet', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onerror = function () { ok(undefined); };
+      r.onsuccess = function () {
+        var t = r.result.transaction('kv', wartosc === undefined ? 'readonly' : 'readwrite');
+        var q = wartosc === undefined ? t.objectStore('kv').get(klucz) : t.objectStore('kv').put(wartosc, klucz);
+        q.onsuccess = function () { ok(q.result); };
+        q.onerror = function () { ok(undefined); };
+      };
+    });
+  }
+  function info(tekst, blad) { $('info').textContent = tekst; $('info').className = blad ? 'blad' : ''; }
+  function poprawnyAdres(a) {
+    if (/^https:\/\/script\.google\.com\/(a\/[^/?#]+\/)?macros\/s\/[\w-]+\/exec$/.test(a)) return true;
+    // test na własnym komputerze: atrapa mostu na localhost
+    return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+\/exec$/.test(a);
+  }
+  function formularz(tekst) {
+    $('akcje').hidden = true;
+    $('formularz').hidden = false;
+    info(tekst || 'Pierwsze uruchomienie na tym urządzeniu.');
+    $('adres').value = localStorage.getItem(KLUCZ) || '';
+  }
+  $('formularz').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var a = $('adres').value.trim();
+    if (!poprawnyAdres(a)) { info('To nie wygląda na adres aplikacji Apps Script (…/macros/s/…/exec).', true); return; }
+    localStorage.setItem(KLUCZ, a);
+    $('formularz').hidden = true;
+    pobierz(a);
+  });
+  $('zaloguj').addEventListener('click', function () { window.open(localStorage.getItem(KLUCZ), '_blank'); });
+  $('ponow').addEventListener('click', function () { pobierz(localStorage.getItem(KLUCZ)); });
+  $('zmien').addEventListener('click', function () { formularz('Wklej nowy adres aplikacji.'); });
+
+  function uruchom(html) {
+    var glowa = '<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f6f4a">' +
+      '<link rel="icon" href="ikona-192.png"><link rel="apple-touch-icon" href="ikona-192.png">';
+    html = html.replace(/<head[^>]*>/i, function (m) { return m + glowa; });
+    var start = function () { document.open(); document.write(html); document.close(); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  }
+
+  // Pierwsze pobranie kodu aplikacji przez most (później aktualizacje robi sama aplikacja).
+  function pobierz(adres) {
+    $('akcje').hidden = true;
+    if (!navigator.onLine) { info('Pierwsze uruchomienie wymaga internetu.', true); $('akcje').hidden = false; return; }
+    info('Łączenie z arkuszem…');
+    var stara = document.querySelector('iframe'); if (stara) stara.remove();
+    var f = document.createElement('iframe');
+    f.title = 'Połączenie z arkuszem';
+    f.style.cssText = 'position:absolute;width:1px;height:1px;border:0;opacity:0;left:-9999px';
+    f.src = adres + (adres.indexOf('?') === -1 ? '?' : '&') + 'tryb=most';
+    var koniec = false;
+    var zRamki = function (src) {
+      var kolejka = [f.contentWindow], n = 0;
+      while (kolejka.length && n++ < 40) {
+        var w = kolejka.shift();
+        if (w === src) return true;
+        try { for (var i = 0; i < w.frames.length; i++) kolejka.push(w.frames[i]); } catch (e) { /* inna domena */ }
+      }
+      return false;
+    };
+    var sluchacz = function (e) {
+      var d = e.data;
+      if (koniec || !d || d.most !== 'budzet' || !zRamki(e.source)) return;
+      if (d.hasOwnProperty('gotowy')) {
+        if (!d.gotowy) { zakoncz(); info(d.blad || 'Brak dostępu.', true); $('akcje').hidden = false; return; }
+        info('Pobieranie aplikacji…');
+        e.source.postMessage({ most: 'budzet', id: 'aplikacja', fn: 'pobierzAplikacje', args: [] }, e.origin && e.origin !== 'null' ? e.origin : '*');
+        return;
+      }
+      if (d.id !== 'aplikacja') return;
+      zakoncz();
+      if (!d.ok || !d.wynik || !d.wynik.html) { info(String(d.wynik || 'Nie udało się pobrać aplikacji.'), true); $('akcje').hidden = false; return; }
+      kv('app', { html: d.wynik.html, wersja: d.wynik.wersja, czas: Date.now() }).then(function () { uruchom(d.wynik.html); });
+    };
+    var zakoncz = function () { koniec = true; clearTimeout(t); window.removeEventListener('message', sluchacz); };
+    var t = setTimeout(function () {
+      zakoncz();
+      info('Nie udało się połączyć z arkuszem. Zaloguj się do Google i spróbuj ponownie.', true);
+      $('akcje').hidden = false;
+    }, 30000);
+    window.addEventListener('message', sluchacz);
+    document.body.appendChild(f);
+  }
+
+  var adres = localStorage.getItem(KLUCZ);
+  if (!adres) { formularz(); return; }
+  kv('app').then(function (app) { if (app && app.html) uruchom(app.html); else pobierz(adres); });
+})();
+</script>
+</body>
+</html>
