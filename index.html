@@ -2,6 +2,9 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
+<!-- Zero zasobów z obcych domen: skrypty, style, obrazy i połączenia tylko z tej strony; ramka tylko Apps Script
+     (127.0.0.1 = atrapa mostu do testów na własnym komputerze). Ta sama zasada idzie do kodu aplikacji (uruchom). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src https://script.google.com http://127.0.0.1:*; worker-src 'self'; manifest-src 'self'; font-src 'self'; media-src 'self' blob:; form-action 'self'; base-uri 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Budżet</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -53,11 +56,18 @@
   2. Kod aplikacji pobiera się przez „most” – ukrytą ramkę z Apps Script (?tryb=most), z logowaniem Google –
      i zostaje na urządzeniu (IndexedDB), więc kolejne uruchomienia działają też offline.
   3. Aplikacja sama sprawdza nowe wersje i synchronizuje zmiany przez ten sam most.
+  Bezpieczeństwo: strona nie działa osadzona w cudzej stronie (ramka); kod aplikacji przyjmuje tylko z ramki mostu
+  i tylko z domeny Google (zRamki + originMostu); wiadomości wysyła tylko na adres mostu, nigdy '*'.
 */
 (function () {
   'use strict';
   var KLUCZ = 'budzet.adres';
+  var CSP = document.querySelector('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
   var $ = function (id) { return document.getElementById(id); };
+  if (window.top !== window.self) {   // osadzona w obcej stronie (np. pod przyciskami-pułapkami) – nic nie uruchamiamy
+    $('info').textContent = 'Otwórz aplikację bezpośrednio: ' + location.href.split(/[?#]/)[0];
+    return;
+  }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 
   function kv(klucz, wartosc) {
@@ -74,10 +84,14 @@
     });
   }
   function info(tekst, blad) { $('info').textContent = tekst; $('info').className = blad ? 'blad' : ''; }
+  var TEST = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // test na własnym komputerze: atrapa mostu
   function poprawnyAdres(a) {
     if (/^https:\/\/script\.google\.com\/(a\/[^/?#]+\/)?macros\/s\/[\w-]+\/exec$/.test(a)) return true;
-    // test na własnym komputerze: atrapa mostu na localhost
-    return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^http:\/\/127\.0\.0\.1:\d+\/exec$/.test(a);
+    return TEST && /^http:\/\/127\.0\.0\.1:\d+\/exec$/.test(a);
+  }
+  // Most odpowiada z ramki Google z kodem Apps Script (…googleusercontent.com).
+  function originMostu(o) {
+    return /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(o) || (TEST && /^http:\/\/127\.0\.0\.1:\d+$/.test(o));
   }
   function formularz(tekst) {
     $('akcje').hidden = true;
@@ -93,14 +107,23 @@
     $('formularz').hidden = true;
     pobierz(a);
   });
-  $('zaloguj').addEventListener('click', function () { window.open(localStorage.getItem(KLUCZ), '_blank'); });
-  $('ponow').addEventListener('click', function () { pobierz(localStorage.getItem(KLUCZ)); });
+  $('zaloguj').addEventListener('click', function () {
+    var a = localStorage.getItem(KLUCZ);
+    if (poprawnyAdres(a)) window.open(a, '_blank', 'noopener'); else formularz();
+  });
+  $('ponow').addEventListener('click', function () {
+    var a = localStorage.getItem(KLUCZ);
+    if (poprawnyAdres(a)) pobierz(a); else formularz();
+  });
   $('zmien').addEventListener('click', function () { formularz('Wklej nowy adres aplikacji.'); });
 
   function uruchom(html) {
-    var glowa = '<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f6f4a">' +
+    // CSP jako pierwszy znacznik – obowiązuje cały kod aplikacji, niezależnie od zasady tej strony.
+    var glowa = '<meta http-equiv="Content-Security-Policy" content="' + CSP + '">' +
+      '<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f6f4a">' +
       '<link rel="icon" href="ikona-192.png"><link rel="apple-touch-icon" href="ikona-192.png">';
-    html = html.replace(/<head[^>]*>/i, function (m) { return m + glowa; });
+    if (/<head(\s[^>]*)?>/i.test(html)) html = html.replace(/<head(\s[^>]*)?>/i, function (m) { return m + glowa; });
+    else html = '<!DOCTYPE html><head>' + glowa + '</head>' + html;
     var start = function () { document.open(); document.write(html); document.close(); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   }
@@ -115,7 +138,7 @@
     f.title = 'Połączenie z arkuszem';
     f.style.cssText = 'position:absolute;width:1px;height:1px;border:0;opacity:0;left:-9999px';
     f.src = adres + (adres.indexOf('?') === -1 ? '?' : '&') + 'tryb=most';
-    var koniec = false;
+    var koniec = false, odrzucony = '';
     var zRamki = function (src) {
       var kolejka = [f.contentWindow], n = 0;
       while (kolejka.length && n++ < 40) {
@@ -128,10 +151,11 @@
     var sluchacz = function (e) {
       var d = e.data;
       if (koniec || !d || d.most !== 'budzet' || !zRamki(e.source)) return;
+      if (!originMostu(e.origin)) { odrzucony = String(e.origin).slice(0, 80); return; }   // pomijamy, czekamy na właściwy most
       if (d.hasOwnProperty('gotowy')) {
         if (!d.gotowy) { zakoncz(); info(d.blad || 'Brak dostępu.', true); $('akcje').hidden = false; return; }
         info('Pobieranie aplikacji…');
-        e.source.postMessage({ most: 'budzet', id: 'aplikacja', fn: 'pobierzAplikacje', args: [] }, e.origin && e.origin !== 'null' ? e.origin : '*');
+        e.source.postMessage({ most: 'budzet', id: 'aplikacja', fn: 'pobierzAplikacje', args: [] }, e.origin);   // nigdy '*'
         return;
       }
       if (d.id !== 'aplikacja') return;
@@ -142,7 +166,8 @@
     var zakoncz = function () { koniec = true; clearTimeout(t); window.removeEventListener('message', sluchacz); };
     var t = setTimeout(function () {
       zakoncz();
-      info('Nie udało się połączyć z arkuszem. Zaloguj się do Google i spróbuj ponownie.', true);
+      info(odrzucony ? 'Odrzucono połączenie z nieoczekiwanego adresu (' + odrzucony + ').' :
+        'Nie udało się połączyć z arkuszem. Zaloguj się do Google i spróbuj ponownie.', true);
       $('akcje').hidden = false;
     }, 30000);
     window.addEventListener('message', sluchacz);
@@ -150,7 +175,7 @@
   }
 
   var adres = localStorage.getItem(KLUCZ);
-  if (!adres) { formularz(); return; }
+  if (!poprawnyAdres(adres)) { formularz(); return; }
   kv('app').then(function (app) { if (app && app.html) uruchom(app.html); else pobierz(adres); });
 })();
 </script>

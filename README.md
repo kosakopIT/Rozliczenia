@@ -22,6 +22,17 @@ i Google Apps Script. Dzięki niej aplikację można zainstalować na telefonie 
 4. Aktualizacje aplikacji przychodzą z Apps Script (nowa wersja wdrożenia) – to repozytorium zmienia się
    tylko przy zmianie powłoki. Po zmianie któregoś pliku tutaj podbij `WERSJA` w `sw.js`.
 
+## Bezpieczeństwo
+- **Content-Security-Policy** (meta w `index.html`, ta sama wstawiana do kodu aplikacji): skrypty, style, obrazy
+  i połączenia tylko z tej strony, ramka tylko `https://script.google.com` – żadnych zasobów z obcych domen.
+- Ładowacz przyjmuje kod aplikacji tylko od ramki mostu (sprawdza nadawcę i domenę Google) i odpowiada tylko
+  na adres mostu (nigdy `*`). Osadzony w cudzej stronie nic nie uruchamia.
+- Service worker trzyma tylko pliki z tego repozytorium; odpowiedzi mostu i danych nie dotyka.
+- W aplikacji: stan synchronizacji (u góry) → **„Wyloguj i usuń dane z tego urządzenia”** – usuwa kod, kopię danych,
+  kolejkę zmian i adres. Konto Google wylogowuje się osobno (przeglądarka / Google).
+- Ten adres (`kosakopit.github.io`) dzieli każda strona GitHub Pages tego konta – **nie włączać Pages w innych
+  repozytoriach tego konta**, bo widziałyby dane aplikacji zapisane w przeglądarce.
+
 ## Publikacja
 GitHub → Settings → Pages → Deploy from a branch → `main` / `/ (root)`.
 Adres: https://kosakopit.github.io/Rozliczenia/
