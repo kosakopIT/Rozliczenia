@@ -1,7 +1,7 @@
 // Service worker powłoki: trzyma na urządzeniu tylko pliki tej strony (ładowacz, manifest, ikony),
 // żeby aplikacja startowała bez internetu. Kod aplikacji i dane są w IndexedDB (zapisuje je ładowacz/aplikacja).
 // Po zmianie któregoś pliku podbij WERSJA – telefony pobiorą nową powłokę przy następnym uruchomieniu.
-var WERSJA = 'rozliczenia-2';
+var WERSJA = 'rozliczenia-3';
 var PLIKI = ['./', 'index.html', 'manifest.webmanifest', 'ikona-192.png', 'ikona-512.png', 'ikona-maskable-512.png'];
 
 self.addEventListener('install', function (e) {

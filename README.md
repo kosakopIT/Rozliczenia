@@ -16,7 +16,7 @@ i Google Apps Script. Dzięki niej aplikację można zainstalować na telefonie 
 ## Jak to działa
 1. Logowanie zostaje Google'a: most działa tylko w przeglądarce zalogowanej na konto z dostępem do arkusza,
    a każda funkcja po stronie Apps Script sprawdza konto.
-2. Most przyjmuje wiadomości tylko z tej strony (`https://kosakopit.github.io`) i tylko do niej odsyła wyniki.
+2. Most przyjmuje wiadomości tylko z tej strony (`https://kosakop-budzet.github.io`) i tylko do niej odsyła wyniki.
 3. Kod aplikacji i kopia danych są w IndexedDB przeglądarki na urządzeniu. Zmiany zrobione offline czekają
    w kolejce i wysyłają się same po powrocie internetu.
 4. Aktualizacje aplikacji przychodzą z Apps Script (nowa wersja wdrożenia) – to repozytorium zmienia się
@@ -30,9 +30,11 @@ i Google Apps Script. Dzięki niej aplikację można zainstalować na telefonie 
 - Service worker trzyma tylko pliki z tego repozytorium; odpowiedzi mostu i danych nie dotyka.
 - W aplikacji: stan synchronizacji (u góry) → **„Wyloguj i usuń dane z tego urządzenia”** – usuwa kod, kopię danych,
   kolejkę zmian i adres. Konto Google wylogowuje się osobno (przeglądarka / Google).
-- Ten adres (`kosakopit.github.io`) dzieli każda strona GitHub Pages tego konta – **nie włączać Pages w innych
-  repozytoriach tego konta**, bo widziałyby dane aplikacji zapisane w przeglądarce.
+- Opcjonalna **blokada aplikacji** (Ustawienia – koło zębate): PIN / hasło i odcisk palca / twarz; wtedy kopia danych,
+  kolejka zmian i odłożone skany są na urządzeniu zaszyfrowane (AES-GCM, klucz z PIN-u przez PBKDF2 albo z WebAuthn PRF).
+- Organizacja `kosakop-budzet` jest tylko dla tej powłoki: adres `kosakop-budzet.github.io` dzieli każda strona GitHub Pages
+  tej organizacji – **nie dodawać tu innych repozytoriów z Pages**, bo widziałyby dane aplikacji zapisane w przeglądarce.
 
 ## Publikacja
 GitHub → Settings → Pages → Deploy from a branch → `main` / `/ (root)`.
-Adres: https://kosakopit.github.io/Rozliczenia/
+Adres: https://kosakop-budzet.github.io/Rozliczenia/
